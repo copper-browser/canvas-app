@@ -95,14 +95,19 @@ export function parseShare(raw: unknown): ShareConfig | null {
 export interface NavConfig {
   /** Show a button that posts `{type:'home'}` (the host's list of canvases). */
   home: boolean
+  /**
+   * Show a Download button in the top-right chrome and "Download as HTML" on a frame's menu;
+   * both post `{type:'download', frame?}` (the host saves a read-only copy of the board).
+   */
+  download: boolean
 }
 
 export function parseNav(raw: unknown): NavConfig | null {
   let v = raw
   if (typeof v === 'string') v = JSON.parse(v)
   if (v === null || v === undefined) return null
-  if (!isObject(v)) throw new Error('setNav: expected {home}')
-  return { home: v.home === true }
+  if (!isObject(v)) throw new Error('setNav: expected {home, download?}')
+  return { home: v.home === true, download: v.download === true }
 }
 
 export const sameShare = (a: ShareConfig | null, b: ShareConfig | null) =>
@@ -372,7 +377,7 @@ export class Controller {
   /** `copperCanvas.setNav`: idempotent; `null` hides the host's navigation. */
   setNav(raw: unknown): NavConfig | null {
     const next = parseNav(raw)
-    if ((next?.home ?? null) === (this.nav?.home ?? null)) return this.nav
+    if ((next?.home ?? null) === (this.nav?.home ?? null) && (next?.download ?? null) === (this.nav?.download ?? null)) return this.nav
     this.nav = next
     this.emit()
     return next

@@ -26,6 +26,7 @@ import { oidcStartUrl, parseAuthFragment, redirectTarget, signInErrorMessage, st
 import { arriveAtCanvas, arriveAtJoin, type Arrival, type ArrivalDeps, type ArrivalError } from './arrive'
 import { OpenFocus, watchTouch } from './focus'
 import { deploymentBrand, type Brand } from './brand'
+import { buildSnapshot, exportFileName, exportFooter, exportHtml, inlineImages, readTemplate } from '../canvas/export-html'
 
 /** Compact a canvas's log into one snapshot past this many entries or this much base64 (Copper: 500 entries or 2 MB). */
 export const COMPACT_AFTER = 500
@@ -59,6 +60,8 @@ export interface HostState {
   current: CanvasRecord | null
   /** The share sheet is open (the page's Share button). */
   sharing: boolean
+  /** The "Download as HTML" sheet is open: the frame it offers (the page's Download button or a frame's menu). */
+  downloading: DownloadOffer | null
   error: string | null
   /** Signed in to a canvas server. */
   cloud: CloudSession | null
@@ -78,6 +81,17 @@ export interface HostState {
   /** Its canvases, once listed (null: not yet, or the list failed). */
   cloudCanvases: CloudCanvas[] | null
   cloudBusy: boolean
+}
+
+/** What the Download sheet offers: a frame (when one was picked or linked) and the whole board. */
+export interface DownloadOffer {
+  frame: { id: string; title: string } | null
+}
+
+export interface HtmlExportOptions {
+  /** A frame's id; else the whole board. */
+  frame?: string | null
+  keepInternalLinks?: boolean
 }
 
 export interface CanvasFile {
@@ -200,6 +214,7 @@ export class WebHost {
       me: cloud ? { ...loadMe(), name: cloud.user.display_name || loadMe().name } : loadMe(),
       current: null,
       sharing: false,
+      downloading: null,
       error: null,
       cloud,
       cloudCanvases: null,
@@ -298,6 +313,9 @@ export class WebHost {
         return
       case 'share':
         this.set({ sharing: true })
+        return
+      case 'download':
+        this.offerDownload(msg.frame ?? null)
         return
       case 'wsOpen':
         this.room?.connect()
@@ -456,7 +474,7 @@ export class WebHost {
     // Every open lands on something: the linked shape, else the whole board.
     this.focusOn(id, focus ?? null, online && !!this.room)
     this.api.setStatus(record.cloud ? { mode: online ? (record.kind === 'personal' ? 'personal-synced' : 'shared-live') : record.kind === 'shared' ? 'shared-offline' : 'local' } : null)
-    this.api.setNav({ home: true })
+    this.api.setNav({ home: true, download: true })
     this.api.setShare(record.kind === 'personal' && record.cloud ? { canShare: false, reason: 'Personal canvases cannot be shared' } : { canShare: true })
     document.title = `${record.name} · Canvas`
     // Nothing cached: the board stays empty until the server's copy arrives, so say it is loading.
@@ -775,6 +793,62 @@ export class WebHost {
     // The board shows the new name the next time it opens.
   }
 
+  /** Open the Download sheet: the picked frame, else the deep link's frame, else just the whole board. */
+  private offerDownload(picked: string | null) {
+    const route = this.state.route
+    const candidates = [picked, route.view === 'canvas' ? (route.focus ?? null) : null].filter((id): id is string => !!id)
+    let frame: DownloadOffer['frame'] = null
+    for (const id of candidates) {
+      try {
+        const out = JSON.parse(this.api.read(JSON.stringify({ ids: [id] }))) as { shapes?: { id: string; type: string; title?: string }[] }
+        const s = out.shapes?.find(x => x.id === id && x.type === 'frame')
+        if (s) {
+          frame = { id: s.id, title: s.title?.trim() || 'Frame' }
+          break
+        }
+      } catch {
+        // Not on the board: offer the whole board.
+      }
+    }
+    this.set({ downloading: { frame } })
+  }
+
+  closeDownload() {
+    this.set({ downloading: null })
+  }
+
+  /** The open canvas (or one of its frames) as a self-contained, read-only HTML file (`canvas/export-html.ts`). */
+  async exportHtml(opts: HtmlExportOptions = {}): Promise<{ fileName: string; html: string; remoteImages: string[] }> {
+    const record = this.state.current
+    if (!record || this.openId !== record.id) throw new Error('Open a canvas first.')
+    const template = readTemplate(document)
+    const internalHosts = [location.hostname, record.cloud ? hostOf(record.cloud.server) : ''].filter(Boolean)
+    const snap = buildSnapshot(this.api.exportState(), { frame: opts.frame ?? null, keepInternalLinks: opts.keepInternalLinks, internalHosts })
+    const inlined = snap.remoteImages.length ? await inlineImages(snap.state, fetchDataUrl) : { state: snap.state, remoteImages: [] }
+    const now = new Date()
+    const by = this.state.cloud?.user.display_name || this.state.me.name || 'someone'
+    const product = this.state.brand ? `${this.state.brand.name} Canvas` : 'Canvas'
+    const frameTitle = snap.frame ? snap.frame.title.trim() || 'Frame' : null
+    const date = now.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
+    const html = exportHtml({
+      template,
+      snapshot: {
+        format: 'canvas-html',
+        version: 1,
+        name: record.name,
+        focus: snap.frame?.id ?? null,
+        state: inlined.state,
+        theme: document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light',
+        exportedAt: now.toISOString(),
+        exportedBy: by,
+      },
+      title: frameTitle ? `${frameTitle} · ${record.name}` : record.name,
+      footer: exportFooter(product, by, date),
+      remoteImages: inlined.remoteImages.length > 0,
+    })
+    return { fileName: exportFileName(record.name, frameTitle, now), html, remoteImages: inlined.remoteImages }
+  }
+
   closeShare() {
     this.set({ sharing: false })
   }
@@ -791,6 +865,28 @@ export class WebHost {
   retry() {
     void this.route(this.state.route)
   }
+}
+
+const hostOf = (url: string) => {
+  try {
+    return new URL(url).hostname
+  } catch {
+    return ''
+  }
+}
+
+/** A picture as a data: URL, when its server lets this page read it. */
+async function fetchDataUrl(url: string): Promise<string | null> {
+  const res = await fetch(url, { mode: 'cors', credentials: 'omit' })
+  if (!res.ok) return null
+  const blob = await res.blob()
+  if (!blob.type.startsWith('image/') || blob.size > 4 * 1024 * 1024) return null
+  return await new Promise<string | null>(resolve => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : null)
+    reader.onerror = () => resolve(null)
+    reader.readAsDataURL(blob)
+  })
 }
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error))

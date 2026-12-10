@@ -52,6 +52,19 @@ bun run build && python3 -m http.server -d dist/web 8080   # → http://localhos
   (BroadcastChannel), and stored once.
 - **Files**: *Download* writes a `.canvas` file (`{"format":"canvas-app","version":1,name,state}`,
   `state` being the base64 Yjs state); *Open file* reads one back as a new canvas.
+- **Download as HTML** (the download button beside Share, or a frame's right-click menu) saves the
+  canvas, or one frame and what lies inside it, as one self-contained, read-only `.html` file anyone
+  can open in a browser with no sign-in (`src/canvas/export-html.ts`). It is this page itself (its
+  inlined script and styles) carrying a snapshot in `<script type="application/json"
+  id="canvas-export">`; opened, it boots as a viewer (`src/web/viewer.ts`) that draws the snapshot
+  with the board's own renderer, so it looks the same and can be panned and zoomed, never edited.
+  The snapshot is a fresh document of the shapes shown only: no comments, chat, agents,
+  assistants or edit history; live web frames become link cards; links to internal hosts
+  (`*.apps.exowatt.com`, `*.dev.exowatt.com`, `.internal`, private addresses, the canvas server)
+  are removed unless *Keep links to internal sites* is ticked; `https:` pictures are inlined when
+  their server allows it. Its CSP allows no connections and no frames. A footer says who exported
+  it, when, and that it is confidential. File name: `<canvas>-<frame>-<date>.html`. Needs the built
+  page (`bun run build`), not the dev server.
 - The title pill says "In this browser"; links open in a new tab; the page's Share button opens the
   app's share sheet.
 
@@ -191,6 +204,7 @@ copperCanvas.setStatus({ mode: "shared-offline", pending: 3 })  // what the titl
 copperCanvas.setShare({ canShare: true, members: 2 }) // show/enables the native Share button
 copperCanvas.setShare({ canShare: false, reason: "Sign in to share" }) // disabled with a tooltip
 copperCanvas.setNav({ home: true })         // an "All canvases" button left of the title pill → {"type":"home"}; null hides it
+copperCanvas.setNav({ home: true, download: true }) // also a Download button top right and "Download as HTML" on a frame's menu → {"type":"download","frame"?}
 copperCanvas.presence()                       // [{id,name,color,kind,cursor:{x,y}|null}] for everyone else
 copperCanvas.theme("dark")                  // "light" | "dark" | "system" (default: system)
 copperCanvas.frameEvent({ name, kind: "nav", url, title, icon }) // a live frame's report (also "escape", "blank"); → true if a frame took it
@@ -346,6 +360,7 @@ the assistant's id. `read` lists them as `assistants`, oldest first.
 | `{"type":"selection","ids"}` | the user's selection changed |
 | `{"type":"share"}` | the Share pill was clicked; Copper opens its native sheet |
 | `{"type":"home"}` | the "All canvases" button (`setNav`) was clicked |
+| `{"type":"download","frame"?}` | the Download button (`setNav({download})`) was clicked — `frame` is the selected frame, if one is — or "Download as HTML" on a frame's menu |
 | `{"type":"presence","people":[{"id","name","color","kind"}]}` | everyone else in the room, diffed and debounced (≤500 ms) |
 | `{"type":"ws","b64"}` | a frame for the relayed socket |
 | `{"type":"wsOpen","url"}` / `{"type":"wsClose"}` | open / close the relayed socket |

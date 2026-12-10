@@ -17,6 +17,7 @@ export type PageMessage =
   | { type: 'selection'; ids: string[] }
   | { type: 'share' }
   | { type: 'home' }
+  | { type: 'download'; frame?: string }
   | { type: 'presence'; people: readonly HostPresencePerson[] }
   | { type: 'ws'; b64: string }
   | { type: 'wsOpen'; url: string }
