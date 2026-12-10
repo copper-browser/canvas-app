@@ -1815,6 +1815,7 @@ export function Board({ session }: { session: Session }) {
 
   const menuItems = (id: string): (MenuItem | 'divider')[] => [
     { label: 'Comment', keys: COMMENT_KEYS, run: () => startComment(id) },
+    ...(nav?.download && live.byId.get(id)?.type === 'frame' ? [{ label: 'Download as HTML', run: () => postToHost({ type: 'download', frame: id }) }] : []),
     'divider',
     { label: 'Duplicate', keys: `${MOD}D`, run: duplicate },
     { label: 'Bring to front', keys: `${MOD}]`, run: () => restack(true) },
@@ -2177,6 +2178,7 @@ export function Board({ session }: { session: Session }) {
             flight.fly(revealView({ ...agent.cursor, w: 1, h: 1 }, view, w, h))
           }}
           onShare={() => postToHost({ type: 'share' })}
+          onDownload={nav?.download ? () => postToHost(single?.type === 'frame' ? { type: 'download', frame: single.id } : { type: 'download' }) : undefined}
         />
         <SearchBox search={search} onReveal={revealHit} />
         {commentsOpen && (

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as Y from 'yjs'
 import { fromBase64, toBase64 } from '../canvas/base64'
 import { CanvasStore } from '../canvas/doc'
-import { Controller, WRITING_MS, parseInit } from '../controller'
+import { Controller, WRITING_MS, parseInit, parseNav } from '../controller'
 import { DevRelay } from '../dev-relay'
 import type { PageMessage } from '../host-bridge'
 import { BridgeSocket } from '../bridge-socket'
@@ -246,5 +246,14 @@ describe('online, through the relayed socket', () => {
     relay.dropAll()
     await vi.waitFor(() => expect(s.status).not.toBe('online'))
     await vi.waitFor(() => expect(s.status).toBe('online'), { timeout: 4000 })
+  })
+})
+
+describe('parseNav', () => {
+  it('reads home and download, tolerating JSON strings and null', () => {
+    expect(parseNav({ home: true })).toEqual({ home: true, download: false })
+    expect(parseNav('{"home":true,"download":true}')).toEqual({ home: true, download: true })
+    expect(parseNav(null)).toBeNull()
+    expect(() => parseNav(3)).toThrow(/setNav/)
   })
 })

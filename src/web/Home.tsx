@@ -1,7 +1,7 @@
-/** The browser host's own screens: the list of canvases and the share sheet. */
+/** The browser host's own screens: the list of canvases, the share sheet and the Download as HTML sheet. */
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Cloud, Code2, Copy, Download, FileUp, MoreHorizontal, Pencil, Plus, Trash2, X } from 'lucide-react'
-import type { WebHost } from './host'
+import type { DownloadOffer, WebHost } from './host'
 import type { CanvasRecord } from './store'
 import { CloudSection } from './CloudPanel'
 import { AccountMenu } from './Account'
@@ -21,6 +21,7 @@ export function WebShell({ host }: { host: WebHost }) {
       {state.route.view === 'home' && (signInFirst ? <HomeSignIn host={host} onLocal={() => setLocalOnly(true)} /> : <Home host={host} />)}
       {state.route.view !== 'home' && state.landing && <LandingScreen host={host} landing={state.landing} />}
       {state.sharing && state.current && <ShareSheet host={host} canvas={state.current} />}
+      {state.downloading && state.current && <DownloadSheet host={host} canvas={state.current} offer={state.downloading} />}
       {state.error && <Toast text={state.error} onClose={() => host.fail(null)} />}
     </>
   )
@@ -292,6 +293,59 @@ function ShareSheet({ host, canvas }: { host: WebHost; canvas: CanvasRecord }) {
           </div>
         </>
       )}
+    </Modal>
+  )
+}
+
+/** "Download as HTML": the frame or the whole board, one read-only file anyone can open (`canvas/export-html.ts`). */
+function DownloadSheet({ host, canvas, offer }: { host: WebHost; canvas: CanvasRecord; offer: DownloadOffer }) {
+  const [scope, setScope] = useState<'frame' | 'board'>(offer.frame ? 'frame' : 'board')
+  const [keepInternal, setKeepInternal] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const save = async () => {
+    setBusy(true)
+    try {
+      const { fileName, html } = await host.exportHtml({ frame: scope === 'frame' ? offer.frame?.id : null, keepInternalLinks: keepInternal })
+      const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }))
+      const a = document.createElement('a')
+      a.href = url
+      a.download = fileName
+      a.click()
+      setTimeout(() => URL.revokeObjectURL(url), 10_000)
+      host.closeDownload()
+    } catch (error) {
+      host.fail(error instanceof Error ? error.message : String(error))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const radio = (value: 'frame' | 'board', label: ReactNode) => (
+    <label className="flex items-center gap-2 text-[13px] text-ink">
+      <input type="radio" name="download-scope" checked={scope === value} onChange={() => setScope(value)} />
+      {label}
+    </label>
+  )
+  return (
+    <Modal title="Download as HTML" onClose={() => host.closeDownload()}>
+      <p className="text-[13px] leading-relaxed text-ink-2">
+        One file anyone can open in a browser, with no sign-in: it looks like the canvas and can be panned and zoomed, but not edited. Comments, chat and live web pages are left out.
+      </p>
+      {offer.frame && (
+        <div className="mt-3 flex flex-col gap-1.5">
+          {radio('frame', <>The frame “{offer.frame.title}”</>)}
+          {radio('board', <>The whole canvas “{canvas.name}”</>)}
+        </div>
+      )}
+      <label className="mt-3 flex items-center gap-2 text-[12.5px] text-ink-3">
+        <input type="checkbox" checked={keepInternal} onChange={e => setKeepInternal(e.target.checked)} />
+        Keep links to internal sites
+      </label>
+      <div className="mt-4 flex justify-end gap-2">
+        <Button onClick={() => host.closeDownload()}>Cancel</Button>
+        <Button primary icon={<Download className="h-4 w-4" />} onClick={() => void save()}>
+          {busy ? 'Preparing…' : 'Download'}
+        </Button>
+      </div>
     </Modal>
   )
 }

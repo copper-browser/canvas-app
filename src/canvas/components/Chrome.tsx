@@ -13,6 +13,7 @@ import {
   CalendarRange,
   ChevronUp,
   Copy,
+  Download,
   ExternalLink,
   Frame as FrameIcon,
   Hand,
@@ -594,6 +595,7 @@ export function TopRight({
   onPeer,
   onAgent,
   onShare,
+  onDownload,
 }: {
   onSearch: () => void
   searchOpen: boolean
@@ -606,11 +608,18 @@ export function TopRight({
   onPeer: (peer: PeerView) => void
   onAgent: (agent: CanvasAgent) => void
   onShare: () => void
+  /** The host saves a read-only copy (`setNav({download})`); no button without it. */
+  onDownload?: () => void
 }) {
   return (
     <Panel className="pointer-events-auto absolute right-3 top-3 flex max-w-[calc(100vw-24px)] items-center gap-0.5 p-1">
       <Facepile peers={peers} agents={agents} onPeer={onPeer} onAgent={onAgent} />
       <ShareButton share={share} onShare={onShare} />
+      {onDownload && (
+        <IconButton size="sm" label="Download as HTML" tipBelow tipEnd onClick={onDownload}>
+          <Download className="h-4 w-4" />
+        </IconButton>
+      )}
       <ChatButton hub={chat} />
       <CommentsButton open={comments.open} count={comments.count} onToggle={comments.onToggle} />
       <IconButton size="sm" label="Search" keys={`${MOD}F`} tipBelow tipEnd active={searchOpen} onClick={onSearch}>
